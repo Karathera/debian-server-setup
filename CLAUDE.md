@@ -6,4 +6,5 @@
 - configure ufw with common public ports per service
 - use containers for services where appropriate and justify when not appropriate, such as docker itself
 - bash only: no compiled language (and no other scripting language) for the setup scripts; the repo is shell scripts run on the new server
-- config is plain bash files read with `source`: `config/server.conf` plus one file per game server (`games.d/`) and web service (`services.d/`); refuse config files not owned by root or writable by group/others
+- config is plain bash files read with `source`: `config/server.conf` plus one file per game server (`games.d/`) and web service (`services.d/`); refuse config files/folders that are symlinks, not owned by the user running setup.sh (root in real use), or writable by group/others
+- run `./tests/run.sh` after every change; it must stay runnable as a normal user and change nothing on the system

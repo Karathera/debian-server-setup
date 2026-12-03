@@ -84,8 +84,90 @@ OUTGOING=()               # extra outbound ports, if the game needs any
 ```
 
 Because sourcing a file runs it as code, `setup.sh` refuses any config file
-that isn't owned by root or that group or others can write. Each entry file
-is read in its own subshell, so one game's settings can't leak into the next.
+or folder that is a symlink, isn't owned by the user running it (root, in
+real use), or can be written by group or others. Each entry file is read in
+its own subshell, so one game's settings can't leak into the next.
+
+`./setup.sh check` validates everything and changes nothing:
+
+- `server.conf`: `PUBLIC_NIC` and `PRIVATE_NIC` are set, valid and different
+- each entry: `NAME` matches the file name; `RUN_ON` is `container`, or
+  `host` with a `HOST_REASON`; every port looks like `25565/tcp` or
+  `2456-2458/udp`
+
+## Getting started on the server
+
+Root runs these scripts, so keep the checkout root-owned. Otherwise anyone
+who can edit the scripts can run code as root. The repo is private, so the
+clone needs a GitHub login or a read-only deploy key on the server.
+
+```bash
+sudo git clone https://github.com/Karathera/debian-server-setup.git /opt/debian-server-setup
+cd /opt/debian-server-setup
+sudo cp -r config.example config
+sudo chmod -R go-w config
+sudo ./setup.sh check
+```
+
+## How `setup.sh` runs a module
+
+```mermaid
+flowchart TD
+    YOU(["you"]) -->|"sudo ./setup.sh games apply"| SETUP["setup.sh"]
+    SETUP -->|"require_root, require_debian, take_lock"| GUARD{"safe to change?"}
+    GUARD -->|"no: error, exit 1"| STOP>"stopped, nothing changed"]
+    GUARD -->|yes| CHECK{"config_check_all"}
+    CHECK -->|"invalid: error, exit 1"| STOP
+    CHECK -->|valid| MOD[["modules/games.sh in a subshell"]]
+    MOD -->|"module_apply"| SYS[("system")]
+
+    classDef person fill:#FFFFFF,stroke:#000,color:#000,stroke-dasharray:5 3;
+    classDef script fill:#56B4E9,stroke:#000,color:#000;
+    classDef decision fill:#F0E442,stroke:#000,color:#000;
+    classDef module fill:#E69F00,stroke:#000,color:#000;
+    classDef stop fill:#000000,stroke:#000,color:#FFFFFF;
+    class YOU person;
+    class SETUP script;
+    class GUARD,CHECK decision;
+    class MOD module;
+    class STOP stop;
+    class SYS person;
+```
+
+**Legend:** dashed box (white) = outside the scripts · rectangle (blue)
+= `setup.sh` · diamond (yellow) = check · double-edged box (orange) = module ·
+flag (black) = stopped. Arrow labels show the calls.
+
+`status` skips the root, Debian and lock steps and only loads `server.conf`.
+Exit codes: `0` done, `1` error (always with a message), `2` wrong arguments.
+
+## Writing a module
+
+A module is `modules/<name>.sh`, sourced by `setup.sh` in a subshell after
+the config is loaded. It sets a description and three functions:
+
+```bash
+MODULE_DESC="one line for ./setup.sh list"
+
+module_status() { ...; }  # read-only: report what is and isn't applied
+module_apply()  { ...; }  # make the changes, say what changed, safe to re-run
+module_remove() { ...; }  # undo only what module_apply created
+```
+
+Helpers from `lib/common.sh` and `lib/config.sh` are available: `info`,
+`warn`, `die`, and `config_each_entry <games.d|services.d> <function>` to
+visit each entry.
+
+## Tests
+
+```bash
+./tests/run.sh
+```
+
+Runs as a normal user and changes nothing on the system. It points
+`setup.sh` at throwaway config copies and the test-only modules in
+`tests/modules/`, and checks the config rules, the error messages and the
+exit codes. `apply` and `remove` as root are not covered yet.
 
 ## Network and firewall (planned)
 

@@ -296,3 +296,7 @@ sudo ./scripts/collect-info.sh > info.txt
 
 Without `sudo` it still runs but skips the DIMM/ECC details. The output
 includes IP addresses and kernel arguments, so check it before sharing it.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

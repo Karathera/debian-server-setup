@@ -40,3 +40,19 @@ flowchart TD
 
 **Legend:** slanted box (orange) = config file · rectangle (blue) = setup tool ·
 rounded box (yellow) = module. Arrow labels show the calls.
+
+## Step 0: collect hardware and Debian info
+
+[`scripts/collect-info.sh`](scripts/collect-info.sh) prints what's needed to
+fill in `server.toml`: boot mode and Secure Boot, CPU and IOMMU, memory/ECC,
+disks, NVIDIA GPUs (driver, PCIe link, IOMMU group), NICs, and Debian apt
+components and packages. It is read-only and writes no files.
+
+It's a bash script, so it runs the same whether you launch it from bash, zsh or fish:
+
+```bash
+sudo ./scripts/collect-info.sh > info.txt
+```
+
+Without `sudo` it still runs but skips the DIMM/ECC details. The output
+includes IP addresses and kernel arguments, so check it before sharing it.

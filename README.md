@@ -167,7 +167,21 @@ visit each entry.
 Runs as a normal user and changes nothing on the system. It points
 `setup.sh` at throwaway config copies and the test-only modules in
 `tests/modules/`, and checks the config rules, the error messages and the
-exit codes. `apply` and `remove` as root are not covered yet.
+exit codes. Cases that need root are skipped.
+
+To cover the root-only paths too (`apply`, `remove`, the lock, the Debian
+check, config owned by another user), run the suite inside a throwaway
+Debian 13 container. It has no network, copies the repo to a root-owned
+`/opt` the way the install steps do, runs the suite as root and then as
+`nobody`, and is deleted afterwards:
+
+```bash
+docker pull debian:trixie
+./tests/in-container.sh
+```
+
+Root here means root *inside the container*; nothing runs as root on the
+machine that starts it.
 
 ## Network and firewall (planned)
 

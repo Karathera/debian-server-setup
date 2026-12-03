@@ -9,6 +9,7 @@ WORK=$(mktemp -d)
 trap 'rm -rf -- "$WORK"' EXIT
 export SETUP_MODULES_DIR="$REPO/tests/modules"
 export SETUP_CONFIG_DIR="$WORK/config"
+export SETUP_LOCK_FILE="$WORK/lock"
 pass=0 fail=0
 
 # Fresh, correctly-permissioned copy of the example config for each case.
@@ -140,6 +141,34 @@ fresh_config
 printf 'NAME="Bad_Name"\nRUN_ON="container"\n' >"$WORK/config/services.d/Bad_Name.conf"
 chmod go-w "$WORK/config/services.d/Bad_Name.conf"
 expect fail "lowercase letters" "unsafe entry file name is refused" -- check
+
+# Root-only paths: run these in a throwaway container (tests/in-container.sh), never on a real system.
+if [[ $EUID -eq 0 ]]; then
+    fresh_config
+    expect ok "demo apply" "apply runs as root on Debian" -- demo apply
+    expect ok "demo remove" "remove runs as root on Debian" -- demo remove
+
+    exec 8>"$SETUP_LOCK_FILE"
+    flock 8
+    expect fail "another setup.sh run is in progress" "apply refuses while another run holds the lock" -- demo apply
+    exec 8>&-
+    expect ok "demo apply" "apply works again once the lock is free" -- demo apply
+
+    printf 'ID=ubuntu\nVERSION_CODENAME=noble\n' >"$WORK/os-release"
+    SETUP_OS_RELEASE="$WORK/os-release" expect fail "not Debian" "apply refuses a non-Debian system" -- demo apply
+    printf 'ID=debian\nVERSION_CODENAME=forky\n' >"$WORK/os-release"
+    SETUP_OS_RELEASE="$WORK/os-release" expect ok "warning: tested on Debian 'trixie', this is 'forky'" \
+        "apply warns on another Debian release but goes on" -- demo apply
+
+    fresh_config
+    chown nobody "$WORK/config/server.conf"
+    expect fail "owned by uid" "root refuses a config file owned by another user" -- check
+    fresh_config
+    sed -i 's/^PORTS=.*/PORTS=("99999\/tcp")/' "$WORK/config/games.d/minecraft.conf"
+    expect fail "is not a port" "apply validates every config file before running" -- demo apply
+else
+    printf 'SKIP  root-only cases (run ./tests/in-container.sh for those)\n'
+fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 ((fail == 0))

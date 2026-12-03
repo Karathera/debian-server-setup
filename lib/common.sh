@@ -31,11 +31,12 @@ require_root() {
 SUPPORTED_CODENAME="trixie"
 
 require_debian() {
-    local id codename
-    [[ -r /etc/os-release ]] || die "can't read /etc/os-release, so can't tell if this is Debian"
+    # Overridable only so tests can fake another distro without touching the real file.
+    local os_release=${SETUP_OS_RELEASE:-/etc/os-release} id codename
+    [[ -r $os_release ]] || die "can't read $os_release, so can't tell if this is Debian"
     # Subshells keep os-release's variables (NAME, ID, ...) out of this shell, where NAME means a config entry.
-    id=$(. /etc/os-release && printf '%s' "${ID:-}")
-    codename=$(. /etc/os-release && printf '%s' "${VERSION_CODENAME:-}")
+    id=$(. "$os_release" && printf '%s' "${ID:-}")
+    codename=$(. "$os_release" && printf '%s' "${VERSION_CODENAME:-}")
     [[ $id == debian ]] || die "this system is '${id:-unknown}', not Debian; refusing to change it"
     if [[ $codename != "$SUPPORTED_CODENAME" ]]; then
         warn "tested on Debian '$SUPPORTED_CODENAME', this is '${codename:-unknown}'"
@@ -43,8 +44,9 @@ require_debian() {
 }
 
 # Two runs changing the system at once could leave the firewall or packages half-done.
+# /run, not the world-writable /run/lock, so no other user can pre-create the file and block runs.
 take_lock() {
-    local lock_file=${SETUP_LOCK_FILE:-/run/lock/debian-server-setup.lock}
+    local lock_file=${SETUP_LOCK_FILE:-/run/debian-server-setup.lock}
     exec 9>"$lock_file" || die "can't open lock file $lock_file"
     flock -n 9 || die "another setup.sh run is in progress (lock: $lock_file)"
 }

@@ -1,4 +1,3 @@
-# Real configs may hold secrets (keys, tokens); only the example config is committed.
-server.toml
-*.local.toml
+# The real config may hold secrets (keys, tokens); only config.example/ is committed.
+config/
 *.zip

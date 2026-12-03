@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# collect-info.sh: print the hardware and Debian details needed to plan server.toml.
+# collect-info.sh: print the hardware and Debian details needed to plan the config files.
 #
 # Read-only: it changes nothing and writes no files. Redirect the output to save it.
 # Runs without root, but memory (DIMM/ECC) details need root, so sudo gives a fuller report.
@@ -15,7 +15,7 @@ VERSION="0.1.0"
 
 usage() {
     cat <<'EOF'
-collect-info.sh: print hardware and Debian info for planning server.toml.
+collect-info.sh: print hardware and Debian info for planning the config files.
 
 Read-only; writes nothing. Run with sudo for memory (DIMM/ECC) details.
 

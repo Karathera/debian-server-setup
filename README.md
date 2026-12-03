@@ -1,6 +1,7 @@
 # debian-server-setup
 
-Sets up a Debian server from one central TOML config file. The server hosts
+Bash scripts that set up a new Debian server from plain bash config files.
+The server hosts
 game servers and homelab services, uses one or more dedicated NVIDIA GPUs,
 and serves both private and public web services.
 
@@ -10,7 +11,9 @@ and serves both private and public web services.
 
 - **OS:** Debian's current stable release, today Debian 13 "trixie"
   (not a release in Debian's extended "LTS" phase)
-- **Config:** a single `server.toml` drives every step
+- **Language:** bash only; nothing to compile or install first
+- **Config:** bash config files (`config/server.conf` plus one file per game
+  server or web service) drive every step
 - **Network:** two Ethernet interfaces, one public and one private
 - **Firewall:** ufw, denying all incoming *and* outgoing traffic by default
 - **Modules:** each one can be applied, removed, or checked with a read-only `status`
@@ -25,7 +28,7 @@ and serves both private and public web services.
 
 ```mermaid
 flowchart TD
-    CFG[/"server.toml"/] -->|read + validate| TOOL["setup tool"]
+    CFG[/"config/ files"/] -->|check + source| TOOL["setup.sh"]
     TOOL -->|apply / remove / status| BASE(["base"])
     TOOL -->|apply / remove / status| STO(["storage"])
     TOOL -->|apply / remove / status| GPU(["nvidia"])
@@ -41,12 +44,52 @@ flowchart TD
     class BASE,STO,GPU,CTR,GAME,WEB module;
 ```
 
-**Legend:** slanted box (orange) = config file · rectangle (blue) = setup tool ·
+**Legend:** slanted box (orange) = config file · rectangle (blue) = `setup.sh` ·
 rounded box (yellow) = module. Arrow labels show the calls.
+
+Each module is its own script, run through one entry point:
+
+```bash
+sudo ./setup.sh <module> apply|remove|status
+```
+
+## Config files (planned)
+
+Settings are plain bash files that `setup.sh` reads with `source`. Settings
+that come once live in `server.conf`. Things that repeat get one file each.
+
+```
+config.example/        committed: copy to config/ and edit
+config/                ignored by git: the real settings for this server
+├── server.conf        hostname, NICs, users, SSH, disks, GPUs
+├── games.d/
+│   └── minecraft.conf one file per game server
+└── services.d/
+    └── wiki.conf      one file per web service
+```
+
+A worked example (values are placeholders):
+
+```bash
+# config/server.conf
+PUBLIC_NIC="enp1s0"
+PRIVATE_NIC="enp2s0"
+SSH_ALLOW_FROM="192.168.1.0/24"
+
+# config/games.d/minecraft.conf
+NAME="minecraft"
+RUN_ON="container"        # or "host", with HOST_REASON="..."
+PORTS=("25565/tcp")       # opened on the public NIC
+OUTGOING=()               # extra outbound ports, if the game needs any
+```
+
+Because sourcing a file runs it as code, `setup.sh` refuses any config file
+that isn't owned by root or that group or others can write. Each entry file
+is read in its own subshell, so one game's settings can't leak into the next.
 
 ## Network and firewall (planned)
 
-The server has two NICs. `server.toml` names which one is which.
+The server has two NICs. `config/server.conf` names which one is which.
 
 - **Public NIC:** only what the internet should reach: the reverse proxy
   (web), game servers, and the VPN endpoint.
@@ -84,7 +127,7 @@ containers. Arrow labels show which ports and which ufw rules apply.
 
 ### Incoming ports (public NIC)
 
-Examples of common defaults. Each service's entry in `server.toml` sets the
+Examples of common defaults. Each service's config file sets the
 real ports. Game defaults are from memory and must be checked per game.
 
 - **Web (reverse proxy):** 80/tcp, 443/tcp, 443/udp (HTTP/3)
@@ -104,7 +147,7 @@ Denying outgoing traffic means every outbound need is listed explicitly:
 - **apt, container images, NVIDIA repo, Let's Encrypt:** 80/tcp, 443/tcp
 - **DHCP:** 67–68/udp, only if a NIC gets its address by DHCP
 - **Per game:** some games register with a public server list; their
-  outgoing ports go in that game's entry in `server.toml`
+  outgoing ports go in that game's config file
 
 ### Docker and ufw
 
@@ -140,12 +183,12 @@ pinned to an image version. Some things must run on the host:
 
 **In containers:** the reverse proxy, web services, game servers, and GPU
 workloads. A game that can't run in a container (for example because of
-anti-cheat) may run on the host, with the reason noted in its `server.toml` entry.
+anti-cheat) may run on the host, with the reason noted in its config file.
 
 ## Step 0: collect hardware and Debian info
 
 [`scripts/collect-info.sh`](scripts/collect-info.sh) prints what's needed to
-fill in `server.toml`: boot mode and Secure Boot, CPU and IOMMU, memory/ECC,
+fill in the config files: boot mode and Secure Boot, CPU and IOMMU, memory/ECC,
 disks, NVIDIA GPUs (driver, PCIe link, IOMMU group), NICs, and Debian apt
 components and packages. It is read-only and writes no files.
 

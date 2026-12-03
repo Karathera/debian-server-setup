@@ -1,15 +1,18 @@
 # debian-server-setup
 
 Sets up a Debian server from one central TOML config file. The server hosts
-game servers, uses one or more dedicated NVIDIA GPUs, and serves both private
-and public web services.
+game servers and homelab services, uses one or more dedicated NVIDIA GPUs,
+and serves both private and public web services.
 
 > **Status: planning.** Nothing here is implemented yet.
 
 ## What will be supported (planned)
 
-- **OS:** Debian 13 "trixie" (current stable)
+- **OS:** Debian's current stable release, today Debian 13 "trixie"
+  (not a release in Debian's extended "LTS" phase)
 - **Config:** a single `server.toml` drives every step
+- **Network:** two Ethernet interfaces, one public and one private
+- **Firewall:** ufw, denying all incoming *and* outgoing traffic by default
 - **Modules:** each one can be applied, removed, or checked with a read-only `status`
   - base: updates, users, SSH hardening, firewall
   - storage: disks, mounts, backups
@@ -40,6 +43,104 @@ flowchart TD
 
 **Legend:** slanted box (orange) = config file · rectangle (blue) = setup tool ·
 rounded box (yellow) = module. Arrow labels show the calls.
+
+## Network and firewall (planned)
+
+The server has two NICs. `server.toml` names which one is which.
+
+- **Public NIC:** only what the internet should reach: the reverse proxy
+  (web), game servers, and the VPN endpoint.
+- **Private NIC:** management and private services: SSH, admin web UIs,
+  private (VPN/LAN-only) sites.
+
+ufw denies all traffic in both directions by default. Each module opens only
+the ports it needs, and only on the NIC it needs. Replies to allowed
+connections pass automatically (ufw allows established connections).
+
+```mermaid
+flowchart LR
+    NET(("internet")) -->|"80, 443, game ports, VPN"| PUB["public NIC"]
+    LAN(("private LAN")) -->|"SSH, admin UIs"| PRV["private NIC"]
+    PUB -->|"ufw input rules"| HOST{{"host services"}}
+    PRV -->|"ufw input rules"| HOST
+    PUB -->|"ufw route rules (DOCKER-USER)"| CTR[("containers")]
+    PRV -->|"ufw route rules (DOCKER-USER)"| CTR
+    HOST -->|"ufw output allowlist"| OUT(("outgoing"))
+    CTR -->|"ufw route allowlist"| OUT
+
+    classDef outside fill:#FFFFFF,stroke:#000,color:#000,stroke-dasharray:5 3;
+    classDef nic fill:#56B4E9,stroke:#000,color:#000;
+    classDef host fill:#E69F00,stroke:#000,color:#000;
+    classDef ctr fill:#F0E442,stroke:#000,color:#000;
+    class NET,LAN,OUT outside;
+    class PUB,PRV nic;
+    class HOST host;
+    class CTR ctr;
+```
+
+**Legend:** dashed circle (white) = outside the server · rectangle (blue) =
+network interface · hexagon (orange) = host services · cylinder (yellow) =
+containers. Arrow labels show which ports and which ufw rules apply.
+
+### Incoming ports (public NIC)
+
+Examples of common defaults. Each service's entry in `server.toml` sets the
+real ports. Game defaults are from memory and must be checked per game.
+
+- **Web (reverse proxy):** 80/tcp, 443/tcp, 443/udp (HTTP/3)
+- **VPN (WireGuard):** 51820/udp (a common choice, not a fixed standard)
+- **Minecraft Java:** 25565/tcp
+- **Factorio:** 34197/udp
+- **Source-engine games:** 27015/udp (game), 27015/tcp (RCON, keep private)
+
+SSH (22/tcp) listens on the **private NIC only**.
+
+### Outgoing allowlist
+
+Denying outgoing traffic means every outbound need is listed explicitly:
+
+- **DNS:** 53/udp and 53/tcp
+- **Time (NTP):** 123/udp
+- **apt, container images, NVIDIA repo, Let's Encrypt:** 80/tcp, 443/tcp
+- **DHCP:** 67–68/udp, only if a NIC gets its address by DHCP
+- **Per game:** some games register with a public server list; their
+  outgoing ports go in that game's entry in `server.toml`
+
+### Docker and ufw
+
+Docker writes its own firewall rules, so **ufw's normal rules do not apply
+to container traffic**:
+
+- Published container ports skip ufw's input rules, so `ufw deny` would not
+  block them.
+- Traffic *from* containers skips ufw's output rules, so "deny outgoing"
+  would not cover it either.
+
+Planned fix: add rules to Docker's `DOCKER-USER` chain through
+`/etc/ufw/after.rules`, so container traffic is controlled with `ufw route`
+rules in both directions. This is confirmed behavior for Docker's iptables
+backend. Whether newer Docker releases using nftables behave the same has not
+been checked yet.
+
+## Containers vs. host (planned)
+
+Services run in containers by default. They're isolated, easy to remove, and
+pinned to an image version. Some things must run on the host:
+
+- **Docker engine:** it is the container runtime, so it can't run inside itself.
+- **NVIDIA driver and container toolkit:** the driver is a kernel module that
+  must match the host kernel. The toolkit is what gives containers GPU access.
+- **ufw:** it filters traffic for the whole machine, containers included, so
+  it must sit outside them.
+- **SSH:** management access must keep working when Docker is broken or stopped.
+- **WireGuard:** it's built into the kernel. A container would still need host
+  networking and admin rights, so it gains no isolation.
+- **Updates and backups:** they act on the host and on container data, and
+  must run when Docker is down (systemd timers).
+
+**In containers:** the reverse proxy, web services, game servers, and GPU
+workloads. A game that can't run in a container (for example because of
+anti-cheat) may run on the host, with the reason noted in its `server.toml` entry.
 
 ## Step 0: collect hardware and Debian info
 

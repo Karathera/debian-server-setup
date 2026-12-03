@@ -1,0 +1,7 @@
+- Keep `scripts/collect-info.sh` read-only; it must not change anything or write files.
+- Check `info.txt` output for IP addresses and kernel arguments before sharing it.
+- purpose of this script is to automate setup of a new debian server (current stable release, today Debian 13 "trixie"; not Debian's "LTS" phase) with homelab services and game server hosting
+- the server has two ethernet interfaces; one is private and one is public.
+- configure firewall (ufw) to default deny all incoming, outgoing
+- configure ufw with common public ports per service
+- use containers for services where appropriate and justify when not appropriate, such as docker itself

@@ -9,3 +9,4 @@
 - config is plain bash files read with `source`: `config/server.conf` plus one file per game server (`games.d/`) and web service (`services.d/`); refuse config files/folders that are symlinks, not owned by the user running setup.sh (root in real use), or writable by group/others
 - run `./tests/run.sh` after every change; it must stay runnable as a normal user and change nothing on the system
 - run `./tests/in-container.sh` (throwaway debian:trixie container, no network) for root-only paths before anything touches /etc or /boot on a real system
+- GPUs: support NVIDIA and AMD (one `gpu` module that detects the vendor); AMD is untested (no AMD hardware), so label AMD paths as untested

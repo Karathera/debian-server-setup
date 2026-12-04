@@ -136,15 +136,20 @@ else
     missing lspci pciutils
 fi
 
-nv_count=0
+gpu_count=0
 for dev in /sys/bus/pci/devices/*; do
-    [[ $(rd "$dev/vendor") == 0x10de ]] || continue
+    case $(rd "$dev/vendor") in
+        0x10de) vendor=nvidia ;;
+        # AMD (ex-ATI) vendor id; an AMD CPU's integrated graphics shows up here too.
+        0x1002) vendor=amd ;;
+        *) continue ;;
+    esac
     # Class 0x03xxxx = display; skips the HDMI audio function on the same card.
     [[ $(rd "$dev/class") == 0x03* ]] || continue
-    nv_count=$((nv_count + 1))
+    gpu_count=$((gpu_count + 1))
     addr=${dev##*/}
     driver=$(basename "$(readlink "$dev/driver" 2>/dev/null)" 2>/dev/null)
-    printf '\n  nvidia #%s at %s\n' "$nv_count" "$addr"
+    printf '\n  %s #%s at %s\n' "$vendor" "$gpu_count" "$addr"
     have lspci && printf '    name:       %s\n' "$(lspci -s "$addr" | cut -d' ' -f2-)"
     printf '    pci id:     %s:%s\n' "$(rd "$dev/vendor")" "$(rd "$dev/device")"
     printf '    driver:     %s\n' "${driver:-none bound}"
@@ -152,6 +157,10 @@ for dev in /sys/bus/pci/devices/*; do
     printf '    pcie link:  %s x%s (max %s x%s)\n' \
         "$(rd "$dev/current_link_speed")" "$(rd "$dev/current_link_width")" \
         "$(rd "$dev/max_link_speed")" "$(rd "$dev/max_link_width")"
+    # amdgpu reports VRAM in sysfs; NVIDIA's comes from nvidia-smi below.
+    if [[ -r $dev/mem_info_vram_total ]]; then
+        printf '    vram:       %s MiB\n' "$(($(rd "$dev/mem_info_vram_total") / 1048576))"
+    fi
     if [[ -e $dev/iommu_group ]]; then
         grp=$(readlink "$dev/iommu_group")
         grp=${grp##*/}
@@ -160,10 +169,10 @@ for dev in /sys/bus/pci/devices/*; do
         printf '    iommu grp:  %s (members: %s)\n' "$grp" "$members"
     fi
 done
-[[ $nv_count -eq 0 ]] && note "no NVIDIA display device found"
+[[ $gpu_count -eq 0 ]] && note "no NVIDIA or AMD display device found"
 
 if have lsmod; then
-    mods=$(lsmod | awk 'NR>1 && /^(nvidia|nouveau)/ {print $1}' | tr '\n' ' ')
+    mods=$(lsmod | awk 'NR>1 && /^(nvidia|nouveau|amdgpu|radeon)/ {print $1}' | tr '\n' ' ')
     printf '\n  loaded gpu modules: %s\n' "${mods:-none}"
 fi
 if have nvidia-smi; then
@@ -196,7 +205,7 @@ fi
 section "debian"
 if [[ -r /etc/debian_version ]]; then
     printf '  debian_version: %s\n' "$(cat /etc/debian_version)"
-    # NVIDIA drivers and most GPU firmware live in contrib / non-free / non-free-firmware.
+    # NVIDIA drivers and most GPU firmware (incl. firmware-amd-graphics) live in contrib / non-free / non-free-firmware.
     printf '  apt sources:\n'
     grep -hE '^\s*(deb |deb-src |URIs:|Suites:|Components:)' \
         /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2>/dev/null |
@@ -204,7 +213,7 @@ if [[ -r /etc/debian_version ]]; then
     if have dpkg-query; then
         printf '  relevant installed packages:\n'
         dpkg-query -W -f='${db:Status-Abbrev} ${Package} ${Version}\n' \
-            'nvidia*' 'libnvidia*' 'cuda*' 'firmware-*' "linux-image-$(uname -r)" "linux-headers-$(uname -r)" \
+            'nvidia*' 'libnvidia*' 'cuda*' 'rocm*' 'firmware-*' "linux-image-$(uname -r)" "linux-headers-$(uname -r)" \
             'dkms' 'docker*' 'containerd*' 'podman' 'nftables' 'ufw' 'firewalld' 'pciutils' 'dmidecode' 2>/dev/null |
             awk '$1 == "ii" {printf "    %s %s\n", $2, $3}'
         dpkg-query -W -f='${db:Status-Abbrev}\n' "linux-headers-$(uname -r)" 2>/dev/null | grep -q '^ii' ||

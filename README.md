@@ -1,9 +1,9 @@
 # debian-server-setup
 
 Bash scripts that set up a new Debian server from plain bash config files.
-The server hosts
-game servers and homelab services, uses one or more dedicated NVIDIA GPUs,
-and serves both private and public web services.
+The server hosts game servers and homelab services, uses one or more
+dedicated GPUs (NVIDIA, with AMD planned), and serves both private and public
+web services.
 
 > **Status: planning.** Nothing here is implemented yet.
 
@@ -16,10 +16,13 @@ and serves both private and public web services.
   server or web service) drive every step
 - **Network:** two Ethernet interfaces, one public and one private
 - **Firewall:** ufw, denying all incoming *and* outgoing traffic by default
+- **GPUs:** detected by vendor, then the matching driver is installed
+  - NVIDIA: the main target; will be tested on the real server
+  - AMD: planned, but **untested**: no AMD card is available to test on
 - **Modules:** each one can be applied, removed, or checked with a read-only `status`
   - base: updates, users, SSH hardening, firewall
   - storage: disks, mounts, backups
-  - nvidia: driver, GPU access for containers
+  - gpu: detect NVIDIA/AMD cards, driver, GPU access for containers
   - containers: container runtime
   - game servers: one config entry per server
   - web: reverse proxy, public sites vs. private (VPN-only) services
@@ -31,7 +34,7 @@ flowchart TD
     CFG[/"config/ files"/] -->|check + source| TOOL["setup.sh"]
     TOOL -->|apply / remove / status| BASE(["base"])
     TOOL -->|apply / remove / status| STO(["storage"])
-    TOOL -->|apply / remove / status| GPU(["nvidia"])
+    TOOL -->|apply / remove / status| GPU(["gpu"])
     TOOL -->|apply / remove / status| CTR(["containers"])
     TOOL -->|apply / remove / status| GAME(["game servers"])
     TOOL -->|apply / remove / status| WEB(["web"])
@@ -240,7 +243,7 @@ Denying outgoing traffic means every outbound need is listed explicitly:
 
 - **DNS:** 53/udp and 53/tcp
 - **Time (NTP):** 123/udp
-- **apt, container images, NVIDIA repo, Let's Encrypt:** 80/tcp, 443/tcp
+- **apt, container images, GPU vendor repos, Let's Encrypt:** 80/tcp, 443/tcp
 - **DHCP:** 67–68/udp, only if a NIC gets its address by DHCP
 - **Per game:** some games register with a public server list; their
   outgoing ports go in that game's config file
@@ -267,8 +270,12 @@ Services run in containers by default. They're isolated, easy to remove, and
 pinned to an image version. Some things must run on the host:
 
 - **Docker engine:** it is the container runtime, so it can't run inside itself.
-- **NVIDIA driver and container toolkit:** the driver is a kernel module that
-  must match the host kernel. The toolkit is what gives containers GPU access.
+- **GPU drivers:** they're kernel modules that must match the host kernel.
+  NVIDIA also needs its container toolkit on the host to give containers GPU
+  access. AMD's driver (`amdgpu`) ships in Debian's kernel and needs the
+  `firmware-amd-graphics` package; containers reach the card through
+  `/dev/kfd` and `/dev/dri`. *(AMD details from memory, not yet checked or
+  tested.)*
 - **ufw:** it filters traffic for the whole machine, containers included, so
   it must sit outside them.
 - **SSH:** management access must keep working when Docker is broken or stopped.
@@ -285,7 +292,7 @@ anti-cheat) may run on the host, with the reason noted in its config file.
 
 [`scripts/collect-info.sh`](scripts/collect-info.sh) prints what's needed to
 fill in the config files: boot mode and Secure Boot, CPU and IOMMU, memory/ECC,
-disks, NVIDIA GPUs (driver, PCIe link, IOMMU group), NICs, and Debian apt
+disks, NVIDIA and AMD GPUs (driver, PCIe link, IOMMU group, AMD VRAM), NICs, and Debian apt
 components and packages. It is read-only and writes no files.
 
 It's a bash script, so it runs the same whether you launch it from bash, zsh or fish:
